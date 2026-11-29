@@ -12,13 +12,13 @@ This implementation is based on the following principles and technical measures:
 The MTProxy service runs under a dedicated system account `mtproxy` with no login shell and no home directory. This minimizes risk in case of service compromise.
 
 ### Credential Isolation
-Operational secrets are stored per-user in `/etc/mtproxy/secrets.d/*.secret` with `0600` permissions and owner `root:root`. A wrapper `/etc/mtproxy/run.sh` injects `-S` secrets at runtime, so `systemctl cat`/`ps` never expose them (fixed in 1.3.1 audit). Legacy `/etc/mtproxy/secret` kept for compatibility.
+Operational secrets are stored per-user in `/etc/mtproxy/secrets.d/*.secret` with `0600` permissions and owner `root:root`. A wrapper `/etc/mtproxy/run.sh` injects secrets at runtime, so they are not exposed in the systemd unit or via `systemctl cat`. Command-line arguments can still be visible through procfs on multi-user systems; use `hidepid=2` for `/proc` where appropriate. Legacy `/etc/mtproxy/secret` is kept for compatibility. For `--engine telemt`, generated `/etc/telemt/telemt.toml` is `root:telemt 0640` because the engine must be able to reload user configuration after dropping privileges.
 
 ### Protocol Obfuscation (Fake TLS)
-To counter Deep Packet Inspection (DPI) and heuristic identification systems, Fake TLS transport is supported. Using `ee`-format secrets and the `--domain` parameter, traffic is encapsulated to mimic a standard TLS handshake with trusted domains. The installer auto-selects a plausible domain by verifying DNS resolution and TLS 1.3 support.
+To counter Deep Packet Inspection (DPI), Fake TLS transport is used. The default `upstream` engine supports baseline anti-replay and fallback to the real `--domain` target. Version 1.4.0 additionally supports a multi-domain pool and an opt-in `telemt` engine with TLS fronting/TCP splitting, TLS emulation, shape hardening, and real backend masking. The strongest deployment mode is `--mode own-domain`: a real HTTPS website, valid certificate, and DNS/IP/SNI consistency.
 
 ### Automated Protection (Rate-Limiting)
-The installer configures `iptables` rules using the `hashlimit` module. This limits the rate of new TCP sessions per source IP, reducing server visibility to automated scanning and censorship systems.
+The installer configures IPv4 and, when enabled, IPv6 `hashlimit` rules. The default `normal` profile is `30/min` with burst `30`; `strict` remains available through `--rate-profile strict` or runtime `mtproxy-lockdown.sh on`. An optional updating FireHOL abuse-list scanner shield can be enabled with `--scanner-shield`.
 
 ### Configuration Integrity Control
 The automatic Telegram config update process includes a validation step. Downloaded resources are checked for minimum size and structural correctness before being applied. On update failure, the system preserves the last stable configuration.

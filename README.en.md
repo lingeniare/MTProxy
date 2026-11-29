@@ -3,22 +3,21 @@
 </p>
 
 <p align="center">
-  <img src="cover.webp" alt="MTProxy — Telegram Proxy Bypass" width="100%" />
+  <img src="cover.webp" alt="MTProxy for Telegram" width="100%" />
 </p>
 
-<h1 align="center">MTProxy — Automated Deployment for Ubuntu</h1>
+<h1 align="center">MTProxy for Ubuntu</h1>
 
 <p align="center">
-  One-command MTProxy setup on <b>Ubuntu 22.04 / 24.04 LTS</b> with Fake TLS obfuscation,<br/>
-  multi-user secrets, watchdog & DPI resistance
+  Simple one-command Telegram proxy setup for <b>Ubuntu 22.04 / 24.04</b><br/>
+  with users, autostart, backup links and a real cover website
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT"/></a>
   <a href="https://ubuntu.com/"><img src="https://img.shields.io/badge/Platform-Ubuntu%2022.04%20%2F%2024.04-E95420.svg?style=flat-square&logo=ubuntu&logoColor=white" alt="Platform"/></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-1.3.1-success.svg?style=flat-square" alt="Version"/></a>
-  <img src="https://img.shields.io/badge/FakeTLS-TLS%201.3-7A5CFA.svg?style=flat-square" alt="FakeTLS"/>
-  <img src="https://img.shields.io/badge/DPI-resistant-00B37E.svg?style=flat-square" alt="DPI"/>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/Version-1.4.0-success.svg?style=flat-square" alt="Version"/></a>
+  <a href="RELEASE.en.md"><img src="https://img.shields.io/badge/Release%20notes-1.4.0-7A5CFA.svg?style=flat-square" alt="Release notes"/></a>
 </p>
 
 <p align="center"><b>Project Sponsors</b></p>
@@ -32,7 +31,7 @@
 The most versatile AI chat in the world<br/>with free <b>Autopilot</b> — all AI models,<br/>image / video / music & website generation. Personalized for you.
 
 <br/><br/>
-<a href="https://vega.chat"><img src="https://img.shields.io/badge/Explore_vega.chat-7A5CFA?style=for-the-badge&logo=sparkles&logoColor=white" alt="Explore vega.chat"/></a>
+<a href="https://vega.chat"><img src="https://img.shields.io/badge/Explore_VEGA-7A5CFA?style=for-the-badge&logo=sparkles&logoColor=white" alt="Explore VEGA"/></a>
 
 </td>
 <td align="center" valign="top" width="50%">
@@ -50,195 +49,247 @@ All <b>OpenRouter</b> endpoints in Russia + catalog of<br/><b>MCP, SKILL, apps</
 
 ---
 
-<table>
-<tr>
-<td align="center" valign="top" width="33%">
+## What this project does
 
-### � Built from official source
-
-Compiled directly from [Telegram's MTProxy](https://github.com/TelegramMessenger/MTProxy) — no prebuilt binaries, no hidden patches. Fully transparent and auditable.
-
-</td>
-<td align="center" valign="top" width="33%">
-
-### 🧩 Safe on a live server
-
-Isolated `mtproxy` user, dedicated port, no interference with existing services. Install alongside your website, bot or VPN without conflicts.
-
-</td>
-<td align="center" valign="top" width="33%">
-
-### � Set and forget
-
-Watchdog, automatic config & binary updates, `flock` guards and reboot persistence — runs for years with zero manual maintenance.
-
-</td>
-</tr>
-</table>
+- **Installs a Telegram proxy with one command.** You get a connection link and QR code at the end.
+- **Supports separate users.** Every user has their own link and can be removed independently.
+- **Tries to look like a normal HTTPS website.** Port `443` is used by default when available.
+- **Can use your own domain.** The installer can create a real cover website on the same server.
+- **Creates backup links.** If one domain stops working, users can switch to another one.
+- **Restarts itself after failures.** A watchdog keeps the proxy running.
+- **Makes server migration easier.** Backup and restore commands are included.
+- **Checks the installation for you.** One command shows what works and what needs attention.
 
 ---
 
-## 🚀 Quick Start
+## Quick start
 
 ```bash
-git clone https://github.com/lingeniare/MTProxy.git && cd MTProxy && sudo bash install_mtproxy.sh
+git clone https://github.com/lingeniare/MTProxy.git
+cd MTProxy
+sudo bash install_mtproxy.sh
 ```
 
-> That's it. The script prints a ready-to-use `tg://proxy?...` link and a **QR code** — open it on your phone and Telegram connects automatically.
+When installation finishes, the script prints:
+
+- your connection link;
+- a QR code;
+- user management commands;
+- the result of the automatic health check.
 
 ---
 
-## ⚙️ What the Installer Does
+## Choose an installation mode
 
-| # | Action |
-|---|--------|
-| 1 | Installs system dependencies (including `cron` if missing) |
-| 2 | Configures NTP time sync — clock drift breaks the MTProto handshake |
-| 3 | Creates an isolated system user `mtproxy` |
-| 4 | Compiles MTProxy from the [official Telegram source](https://github.com/TelegramMessenger/MTProxy) |
-| 5 | Downloads and validates Telegram configuration files |
-| 6 | Picks a plausible Fake TLS domain from 11 neutral candidates (DNS + TLS 1.3 with valid cert, JA4/ECH-aware) and generates secrets |
-| 7 | Auto-detects NAT for cloud VPS environments |
-| 8 | Registers a hardened systemd service via wrapper `/etc/mtproxy/run.sh` (secrets never hit the unit) with extended hardening and restart-storm limiting |
-| 9 | Sets up a **watchdog**: health check every 2 min with `flock`, auto-restart after 3 consecutive failures |
-| 10 | Configures per-IP connection rate limiting via `iptables` |
-| 11 | Schedules cron jobs: daily config refresh + weekly binary update (with `flock`, validation, rollback, backup in `$INSTALL_DIR`) |
-| 12 | Opens the firewall port and persists rules across reboots |
+### 1. Simple automatic setup
 
----
-
-## 🕵️ Why Not `www.google.com`?
-
-Fake TLS impersonates a TLS handshake to a specified domain. If the domain is `google.com` but the server IP doesn't belong to Google, DPI trivially detects the mismatch between **SNI ↔ IP ownership** (JA4/ECH) — followed by active probing and blocking.
-
-Instead, the installer picks from **11 neutral services** (Microsoft, Discord CDN, Cloudflare, Bing, Adobe, Spotify, Dropbox, etc.) and verifies `DNS + TLS 1.3` with a valid chain-of-trust (`curl --tlsv1.3 --fail`, HEAD fallback for CDNs) — JA4/ECH-aware. Supply your own list via `--domain-list`.
-
-> 💡 **Port is also camouflage.** TLS on a non-standard port stands out. Use `--port 443` to blend in with regular HTTPS.
-
----
-
-## 👥 Multi-User Management
-
-> Each user gets their own secret `(/etc/mtproxy/secrets.d/<name>.secret)`. Revoking one doesn't affect others.
+Use this if you just want a working proxy:
 
 ```bash
-mtproxy-user.sh add alice     # Create user and get link
-mtproxy-user.sh link alice    # Show link again
-mtproxy-user.sh list          # List all users
-mtproxy-user.sh del alice     # Revoke access
+sudo bash install_mtproxy.sh
 ```
 
----
+The installer chooses a free port, a working domain and configures automatic startup.
 
-## 🛡️ Security Architecture
+### 2. Best mode — your own domain and cover website
 
-| Mechanism | Implementation |
-|-----------|----------------|
-| **Privilege isolation** | Dedicated system user `mtproxy` (no login shell, no home) |
-| **Secret protection** | `/etc/mtproxy/secrets.d` (`0600`, `root:root`) + wrapper `/etc/mtproxy/run.sh` — secrets injected at runtime |
-| **Protocol obfuscation** | Fake TLS with auto-selection from 11 domains (DNS + TLS 1.3 + valid cert, JA4/ECH) |
-| **DPI resistance** | `iptables hashlimit` rate-limiting; optional port `443` |
-| **Multi-secret** | Per-user secrets (`secrets.d`) with granular revocation |
-| **systemd hardening** | `NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, `LockPersonality`, `RestrictSUIDSGID`, `RemoveIPC`, `SystemCallArchitectures=native`, `TasksMax`/`MemoryMax` |
-| **Watchdog** | systemd timer: 2-min checks with `flock`, auto-restart after 3 failures |
-| **Time sync** | NTP via `timesyncd` / `chrony` |
-| **Persistence** | Firewall rules saved via `netfilter-persistent` |
-| **Auto-update** | Config daily, binary weekly (with `flock`, validation + rollback) |
-| **NAT** | Auto-detection of `--nat-info` for cloud environments |
-
----
-
-## 🔧 Options
-
-Defaults are tuned for small groups (up to ~5 users). No flags required for typical use.
-
-| Flag | Description | Default |
-|------|-------------|---------|
-| `--domain`, `-D` | Domain for Fake TLS SNI | Auto-selected from built-in list (validated) |
-| `--domain-list` | Comma-separated custom domain list | _(optional)_ |
-| `--port` | Port: `auto`, `443` (HTTPS camouflage), or number | `auto` (random) |
-| `--tag`, `-P` | Tag from [@MTProxybot](https://t.me/MTProxybot) | _(optional)_ |
-| `--rate-limit` | New connection limit per IP | `5/min` |
-| `--rate-burst` | Allowed burst | `10` |
-| `--tune-net` | Network tuning: BBR, buffers, backlog | Disabled |
-| `--ipv6` | Enable IPv6 (`-6`) and show IPv6 link | Disabled |
-
-**Environment variables:**
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `FORCE_UNSHARE=auto\|1\|0` | PID namespace workaround | `auto` |
-
----
-
-## 🧩 PID > 65535 Workaround
-
-On systems with large `kernel.pid_max` (e.g. `4194304`), MTProxy may crash:
-
-```text
-mtproto-proxy: common/pid.c:42: init_common_PID: Assertion `!(p & 0xffff0000)' failed.
-```
-
-The installer wraps the binary in a PID namespace (Ubuntu 24.04 / systemd 255 compatible):
-
-```text
-/usr/bin/unshare --pid --fork --mount-proc -- /opt/MTProxy/objs/bin/mtproto-proxy ...
-```
-
-<details>
-<summary><b>Verify the workaround</b></summary>
-
-1. `systemctl cat MTProxy` — `ExecStart` should be `/etc/mtproxy/run.sh` (prefixed with `unshare` if active).
-2. `journalctl -u MTProxy -f` — PIDs appear as `[1]`, `[2]`.
-3. `systemctl status MTProxy` — `MainPID` belongs to `unshare`/`run.sh`.
-
-</details>
-
----
-
-## 🖥️ Administration
+This is the recommended mode if you own a domain:
 
 ```bash
-systemctl status MTProxy          # Service status
-systemctl restart MTProxy         # Restart
-journalctl -u MTProxy -f          # Live logs
-journalctl -t mtproxy-watchdog    # Watchdog logs
-curl localhost:2398/stats         # Diagnostic stats
+sudo bash install_mtproxy.sh \
+  --engine telemt \
+  --mode own-domain \
+  --domain example.com \
+  --email admin@example.com
 ```
 
----
+In this mode the server runs a real HTTPS website. A normal visitor sees the website, while people with the correct link can use the proxy.
 
-## 🔄 Updating
+Before installing, make sure:
+
+- you own `example.com`;
+- the domain points to this server;
+- port `443` is free;
+- port `80` is reachable so the certificate can be issued.
+
+### 3. Setup with backup links
 
 ```bash
-cd MTProxy && git pull && sudo bash install_mtproxy.sh
+sudo bash install_mtproxy.sh \
+  --domain-pool example.com,example.net,example.org
 ```
 
-Re-running preserves port, secret, and domain. Previous links remain valid.
+The first domain becomes the main one. The others are used for backup links.
+
+### 4. Extra protection against mass scanners
+
+```bash
+sudo bash install_mtproxy.sh --scanner-shield
+```
+
+This optional feature blocks part of the mass-scanning traffic. It does not replace a good domain and a real cover website.
 
 ---
 
-## 🗑️ Uninstall
+## User management
+
+```bash
+sudo mtproxy-user.sh add alice     # create a user
+sudo mtproxy-user.sh link alice    # show the link again
+sudo mtproxy-user.sh list          # list users
+sudo mtproxy-user.sh del alice     # remove access
+```
+
+Each user gets a separate link. Removing one user does not affect the others.
+
+---
+
+## Useful commands
+
+```bash
+sudo mtproxy-doctor.sh              # check the installation
+sudo mtproxy-lockdown.sh on         # temporarily enable strict mode
+sudo mtproxy-lockdown.sh off        # return to normal mode
+sudo mtproxy-export.sh              # create a backup
+sudo systemctl status MTProxy       # service status
+sudo systemctl restart MTProxy      # restart
+sudo journalctl -u MTProxy -f       # live logs
+```
+
+### What `mtproxy-doctor.sh` checks
+
+The command checks simple practical things:
+
+- whether the proxy is running;
+- whether the port is open;
+- whether the cover website is visible;
+- whether the domain is configured correctly;
+- whether the diagnostic page is exposed;
+- whether public mode is enabled.
+
+Problems are shown as `WARN` or `FAIL`.
+
+---
+
+## Moving to a new server
+
+If the old IP gets blocked, you do not need to recreate users manually.
+
+On the old server:
+
+```bash
+sudo mtproxy-export.sh
+```
+
+Copy the archive to the new server, install the proxy, then run:
+
+```bash
+sudo mtproxy-import.sh backup.tar.gz
+```
+
+> The backup contains user secrets. Do not share it publicly and store it somewhere safe.
+
+---
+
+## Main installation options
+
+Most users do not need any extra options.
+
+| Option | What it does |
+|--------|--------------|
+| `--engine telemt` | Enables the newer masking engine |
+| `--mode own-domain` | Creates a real cover website on your domain |
+| `--domain example.com` | Uses the specified domain |
+| `--domain-pool a.com,b.com` | Creates main and backup links |
+| `--email you@example.com` | Email for the cover website certificate |
+| `--port auto` | Tries port `443` first; this is the default |
+| `--port random` | Uses a random high port |
+| `--scanner-shield` | Blocks part of mass-scanning traffic |
+| `--max-unique-ips N` | Limits how many different addresses one user can use in `telemt` mode |
+| `--rate-profile normal` | Normal connection limits; this is the default |
+| `--rate-profile strict` | Stricter connection limits |
+| `--rate-profile off` | Disables these limits |
+| `--ipv6` | Enables IPv6 when available |
+| `--tune-net` | Applies additional network tuning |
+| `--tag`, `-P` | Tag for a public proxy; not recommended for private use |
+
+---
+
+## How it works in simple terms
+
+A basic proxy can stand out because the server looks empty or unusual.
+
+This project tries to make the server look like a normal website:
+
+1. it prefers port `443`, like most websites;
+2. it can use your real domain;
+3. it can show a real website to random visitors;
+4. only people with the correct link get proxy access;
+5. it gives you backup links and migration tools.
+
+This cannot make blocking impossible, but it makes quick detection much less likely.
+
+---
+
+## Updating
+
+```bash
+cd MTProxy
+git pull
+sudo bash install_mtproxy.sh
+```
+
+Re-running the installer keeps users, secrets, port and domain. Existing links continue to work.
+
+---
+
+## Uninstall
 
 ```bash
 sudo bash uninstall_mtproxy.sh
 ```
 
-Removes service, watchdog, cron jobs, firewall rules, user, and all files.
+This removes the proxy, service users, firewall rules, update jobs and the created cover website.
+
+The `nginx` and `certbot` packages are not removed automatically because other websites on the server may use them.
 
 ---
 
-## ⚠️ Limitations
+## Limitations
 
-MTProxy only proxies **text and media**. Voice/video calls are **not supported**. For calls use [WireGuard](https://www.wireguard.com/) or [AmneziaWG](https://amnezia.org/) with split tunneling.
+- MTProxy works for Telegram messages and media.
+- Voice and video calls are not supported.
+- No proxy can guarantee permanent protection from blocking.
+- Do not publish your link openly: smaller private proxies usually live longer.
 
 ---
 
-## 📋 Requirements
+## Ubuntu 24.04 compatibility note
 
-- Ubuntu 22.04 LTS / 24.04 LTS
-- Root access
-- Internet connectivity
+On some new systems, the original Telegram engine has a problem with large process IDs. The installer detects this and applies the workaround automatically.
+
+Manual configuration is normally not required.
+
+---
+
+## Tests
+
+The project includes automated tests for the main user scenarios:
+
+```bash
+bash tests/run_tests.sh
+```
+
+The same tests run automatically in GitHub Actions.
+
+---
+
+## Requirements
+
+- Ubuntu 22.04 LTS or 24.04 LTS
+- root access
+- internet access
+- your own domain for `own-domain` mode
 
 ---
 
@@ -248,6 +299,8 @@ MTProxy only proxies **text and media**. Voice/video calls are **not supported**
 </p>
 
 <p align="center">
+  <a href="CHANGELOG.md">Changelog</a> •
+  <a href="RELEASE.en.md">Release notes</a> •
   <a href="CONTRIBUTING.md">Contributing</a> •
   <a href="SECURITY.md">Security</a> •
   <a href="LICENSE">MIT License</a>

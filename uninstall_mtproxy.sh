@@ -36,15 +36,22 @@ systemctl stop mtproxy-watchdog.timer >/dev/null 2>&1 || true
 systemctl disable mtproxy-watchdog.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/mtproxy-watchdog.timer
 rm -f /etc/systemd/system/mtproxy-watchdog.service
+systemctl stop mtproxy-scanner-ipsets.service >/dev/null 2>&1 || true
+systemctl disable mtproxy-scanner-ipsets.service >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/mtproxy-scanner-ipsets.service
 systemctl daemon-reload >/dev/null 2>&1 || true
 echo "[OK] Watchdog удалён"
 
-# --- Удаление утилиты управления пользователями ---
+# --- Удаление утилит управления ---
 rm -f /usr/local/bin/mtproxy-user.sh
+rm -f /usr/local/bin/mtproxy-doctor.sh
+rm -f /usr/local/bin/mtproxy-lockdown.sh
+rm -f /usr/local/bin/mtproxy-export.sh
+rm -f /usr/local/bin/mtproxy-import.sh
 
 # --- Удаление задания планировщика ---
 if crontab -l >/dev/null 2>&1; then
-  (crontab -l 2>/dev/null | grep -v "update_config\|getProxyConfig\|update_binary") | crontab - 2>/dev/null || true
+  (crontab -l 2>/dev/null | grep -v "update_config\|getProxyConfig\|update_binary\|update_scanner_shield") | crontab - 2>/dev/null || true
   echo "[OK] Задание планировщика удалено"
 fi
 
@@ -57,27 +64,52 @@ if [[ -n "$PORT" ]]; then
     firewall-cmd --reload >/dev/null 2>&1 || true
   fi
 
-  # Удаление правил rate-limiting (точный --dport, не трогаем чужие ACCEPT)
+  # Удаление правил rate-limiting/scanner-shield (точный --dport, не трогаем чужие ACCEPT)
   if command -v iptables >/dev/null 2>&1; then
+    iptables -D INPUT -p tcp --dport "$PORT" -m set --match-set mtproxy_scanner src -j DROP >/dev/null 2>&1 || true
     iptables -D INPUT -p tcp --dport "$PORT" -m conntrack --ctstate NEW -j MTPROXY_LIMIT >/dev/null 2>&1 || true
     iptables -F MTPROXY_LIMIT >/dev/null 2>&1 || true
     iptables -X MTPROXY_LIMIT >/dev/null 2>&1 || true
-    if command -v netfilter-persistent >/dev/null 2>&1; then
-      netfilter-persistent save >/dev/null 2>&1 || true
-    fi
+  fi
+  if command -v ip6tables >/dev/null 2>&1; then
+    ip6tables -D INPUT -p tcp --dport "$PORT" -m set --match-set mtproxy_scanner6 src -j DROP >/dev/null 2>&1 || true
+    ip6tables -D INPUT -p tcp --dport "$PORT" -m conntrack --ctstate NEW -j MTPROXY_LIMIT >/dev/null 2>&1 || true
+    ip6tables -F MTPROXY_LIMIT >/dev/null 2>&1 || true
+    ip6tables -X MTPROXY_LIMIT >/dev/null 2>&1 || true
+  fi
+  if command -v ipset >/dev/null 2>&1; then
+    ipset destroy mtproxy_scanner >/dev/null 2>&1 || true
+    ipset destroy mtproxy_scanner6 >/dev/null 2>&1 || true
+  fi
+  if command -v netfilter-persistent >/dev/null 2>&1; then
+    netfilter-persistent save >/dev/null 2>&1 || true
   fi
   echo "[OK] Правила межсетевого экрана удалены"
 fi
 
-# --- Удаление системного пользователя ---
+# --- Удаление системных пользователей ---
 if id mtproxy &>/dev/null; then
   userdel mtproxy 2>/dev/null || true
   echo "[OK] Пользователь mtproxy удалён"
+fi
+if id telemt &>/dev/null; then
+  userdel telemt 2>/dev/null || true
+  echo "[OK] Пользователь telemt удалён"
 fi
 
 # --- Удаление файлов и конфигураций ---
 rm -rf "$INSTALL_DIR"
 rm -rf "$CONFIG_DIR"
+rm -rf /etc/telemt /var/lib/telemt
+rm -f /usr/local/bin/telemt
+# Удаляем только созданный нами decoy-сайт; nginx, certbot и сертификаты не удаляем,
+# потому что они могут использоваться другими сайтами на сервере.
+rm -f /etc/nginx/sites-enabled/mtproxy-decoy /etc/nginx/sites-available/mtproxy-decoy
+rm -rf /var/www/mtproxy-decoy
+rm -f /etc/letsencrypt/renewal-hooks/deploy/mtproxy-decoy-reload.sh
+if command -v nginx >/dev/null 2>&1; then
+  nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
+fi
 # Удаляем sysctl drop-in без глобального sysctl --system (не трогаем чужие настройки)
 rm -f /etc/sysctl.d/90-mtproxy.conf
 rm -f /etc/systemd/journald.conf.d/90-mtproxy.conf
