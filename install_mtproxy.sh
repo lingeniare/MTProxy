@@ -45,7 +45,7 @@ FAKE_TLS_DOMAINS=""         # CSV доменов для передачи в mtpr
 DOMAIN_POOL_SET=0
 ENGINE="upstream"           # upstream | telemt
 DEPLOYMENT_MODE="standard"  # standard | own-domain
-SCANNER_SHIELD=0            # 1 = ipset FireHOL abuse-list shield
+SCANNER_SHIELD=0            # 1 = ipset shield: FireHOL abuse list + атакующие адреса NetAPI
 LETSENCRYPT_EMAIL=""        # Email для certbot в own-domain режиме
 USER_MAX_UNIQUE_IPS=0       # telemt: глобальный лимит уникальных IP на пользователя, 0=off
 RATE_PROFILE="normal"       # normal | strict | off
@@ -1694,22 +1694,31 @@ fi
 
 # ─── 11a. Опциональный scanner-shield на обновляемых abuse-list ──
 if [[ "$SCANNER_SHIELD" == "1" ]]; then
-    info "Настраиваю scanner-shield (FireHOL abuse list, опционально)..."
+    info "Настраиваю scanner-shield (FireHOL abuse list + NetAPI, опционально)..."
     if ! command -v ipset &>/dev/null; then
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ipset > /dev/null 2>&1 || true
     fi
 
     cat > "$CONFIG_DIR/update_scanner_shield.sh" <<'SCANNERSCRIPT'
 #!/bin/bash
-# Обновление ipset scanner-shield из FireHOL abuse list. При ошибке старый set сохраняется.
+# Обновление ipset scanner-shield из FireHOL abuse list и списка атакующих адресов NetAPI
+# (последние 48 часов). При ошибке старый set сохраняется, недоступный источник пропускается.
 set -uo pipefail
 exec 9>/run/mtproxy-scanner-shield.lock 2>/dev/null || exec 9>/tmp/mtproxy-scanner-shield.lock
 flock -n 9 || exit 0
 command -v ipset >/dev/null 2>&1 || exit 1
-url="https://iplists.firehol.org/files/firehol_abusers_1d.netset"
+urls=(
+    "https://iplists.firehol.org/files/firehol_abusers_1d.netset"
+    "https://netapi.com/api2/netapi-compromised-ips.txt"
+)
 tmpfile=$(mktemp)
-trap 'rm -f "$tmpfile"; ipset destroy mtproxy_scanner_new 2>/dev/null; ipset destroy mtproxy_scanner6_new 2>/dev/null' EXIT
-curl -fsSL --max-time 30 "$url" -o "$tmpfile" || exit 1
+trap 'rm -f "$tmpfile" "$tmpfile.restore"; ipset destroy mtproxy_scanner_new 2>/dev/null; ipset destroy mtproxy_scanner6_new 2>/dev/null' EXIT
+for url in "${urls[@]}"; do
+    if ! curl -fsSL --max-time 30 "$url"; then
+        logger -t mtproxy-scanner-shield "not loaded: $url"
+    fi
+    echo
+done > "$tmpfile"
 
 ipset create mtproxy_scanner hash:net -exist 2>/dev/null
 ipset create mtproxy_scanner6 hash:net family inet6 -exist 2>/dev/null
@@ -1718,20 +1727,24 @@ ipset create mtproxy_scanner6_new hash:net family inet6 -exist 2>/dev/null || ex
 ipset flush mtproxy_scanner_new
 ipset flush mtproxy_scanner6_new
 
+# Одна загрузка через ipset restore: по одному адресу десятки тысяч записей грузились бы около минуты.
 count4=0
 count6=0
 while read -r line; do
     line="${line%%#*}"
     line="${line//[[:space:]]/}"
     [[ -n "$line" ]] || continue
-    if [[ "$line" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/[0-9]{1,2})?$ ]]; then
-        ipset add mtproxy_scanner_new "$line" -exist 2>/dev/null && count4=$((count4+1))
-    elif [[ "$line" == *:* && "$line" =~ ^[0-9A-Fa-f:]+(/[0-9]{1,3})?$ ]]; then
-        ipset add mtproxy_scanner6_new "$line" -exist 2>/dev/null && count6=$((count6+1))
+    if [[ "$line" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/([1-9]|[12][0-9]|3[0-2]))?$ ]]; then
+        echo "add mtproxy_scanner_new $line"
+        count4=$((count4+1))
+    elif [[ "$line" == *:* && "$line" =~ ^[0-9A-Fa-f:]+(/([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?$ ]]; then
+        echo "add mtproxy_scanner6_new $line"
+        count6=$((count6+1))
     fi
-done < "$tmpfile"
+done < "$tmpfile" > "$tmpfile.restore"
 
 [[ "$count4" -gt 10 || "$count6" -gt 10 ]] || exit 1
+ipset -exist restore < "$tmpfile.restore" 2>/dev/null || exit 1
 ipset swap mtproxy_scanner_new mtproxy_scanner
 ipset swap mtproxy_scanner6_new mtproxy_scanner6
 logger -t mtproxy-scanner-shield "updated: ipv4=$count4 ipv6=$count6"
